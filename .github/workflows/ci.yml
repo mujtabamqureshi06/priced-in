@@ -59,6 +59,7 @@ jobs:
           node site/tool/check_node.mjs dist/pricedin-*.whl data/priors.yaml
           site/data/entry_tool.json pyodide_out.json
       - name: Load the page in Chromium
+        if: always()
         run: |
           python -m http.server 8000 --directory site/_site &
           sleep 1

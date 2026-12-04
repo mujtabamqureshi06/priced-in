@@ -9,7 +9,13 @@ const [wheelPath, priorsPath, dataPath, outPath] = process.argv.slice(2);
 if (version !== PYODIDE_VERSION) throw new Error(`pyodide ${version}, page uses ${PYODIDE_VERSION}`);
 const data = JSON.parse(readFileSync(dataPath, "utf8"));
 const t0 = performance.now();
-const run = await loadEngine(loadPyodide, {}, readFileSync(wheelPath), readFileSync(priorsPath, "utf8"));
+let run;
+try {
+  run = await loadEngine(loadPyodide, {}, new Uint8Array(readFileSync(wheelPath)), readFileSync(priorsPath, "utf8"));
+} catch (err) {
+  console.error(`engine failed to load: ${String(err && err.message ? err.message : err).slice(-3000)}`);
+  process.exit(1);
+}
 const loadMs = performance.now() - t0;
 const results = [];
 for (const check of data.checks) {
