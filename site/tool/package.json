@@ -1,0 +1,10 @@
+{
+  "name": "pricedin-tool-checks",
+  "private": true,
+  "description": "Browser checks for the study-entry tool (CI only; the page itself needs no build).",
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.2",
+    "pyodide": "314.0.8"
+  }
+}

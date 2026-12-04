@@ -100,3 +100,20 @@ def test_rejects_bad_input(
 ) -> None:
     with pytest.raises(ValueError):
         entry_tool.evaluate(figures, stage, market, PRIORS, n_paths=500)
+
+
+def test_json_entry_matches_evaluate() -> None:
+    payload = json.dumps({"figures": FIGURES, "stage": "FS", "market": MARKET})
+    reply = json.loads(entry_tool.evaluate_json(payload, str(ROOT / "data" / "priors.yaml")))
+    assert reply == {"ok": True, "result": entry_tool.evaluate(FIGURES, "FS", MARKET, PRIORS)}
+
+
+def test_json_entry_reports_rejected_figures() -> None:
+    bad = {**FIGURES, "irr_after_tax": 0.01}
+    payload = json.dumps({"figures": bad, "stage": "FS", "market": MARKET})
+    reply = json.loads(entry_tool.evaluate_json(payload, str(ROOT / "data" / "priors.yaml")))
+    assert reply["ok"] is False
+    assert "IRR" in reply["error"]
+    unknown = json.dumps({"figures": {**FIGURES, "grade": 1.0}, "stage": "FS", "market": MARKET})
+    reply = json.loads(entry_tool.evaluate_json(unknown, str(ROOT / "data" / "priors.yaml")))
+    assert reply == {"ok": False, "error": "unknown headline fields: grade"}

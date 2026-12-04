@@ -1,7 +1,8 @@
 name: Website
 
 # Builds the website from the engine and publishes it to GitHub Pages. Every figure on
-# the page is computed here, from this commit, by scripts/export_site_example.py.
+# the page is computed here, from this commit, by scripts/export_site_example.py and
+# scripts/export_entry_tool.py; the study-entry tool runs the same engine in the browser.
 
 on:
   push:
@@ -9,6 +10,7 @@ on:
     paths:
       - "site/**"
       - "scripts/export_site_example.py"
+      - "scripts/export_entry_tool.py"
       - "src/**"
       - "data/priors.yaml"
       - "uv.lock"
@@ -36,8 +38,12 @@ jobs:
         run: uv sync --locked
       - name: Export the example mine from the engine
         run: uv run python scripts/export_site_example.py
+      - name: Export the study-entry tool's starting result from the engine
+        run: uv run python scripts/export_entry_tool.py
+      - name: Build the engine wheel for the browser
+        run: uv build --wheel --out-dir dist
       - name: Build the site
-        run: uv run python site/build.py
+        run: uv run python site/build.py --wheel dist/pricedin-*.whl
       - name: Check the page against the export
         run: uv run pytest -q --no-cov tests/test_site.py
       - uses: actions/configure-pages@v5

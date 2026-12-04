@@ -30,3 +30,52 @@ jobs:
         run: uv run mypy
       - name: Tests
         run: uv run pytest
+
+  browser:
+    # The study-entry tool under Pyodide: pass criteria 1 to 3 and the phone mark
+    # (tests/test_entry_tool_browser.py). Timings are written to the job summary.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: |
+          uv sync --locked --all-groups
+          npm install --prefix site/tool --no-audit --no-fund
+          npx --prefix site/tool playwright install --with-deps chromium
+      - name: Build the engine wheel and the site
+        run: |
+          uv build --wheel --out-dir dist
+          uv run python scripts/export_site_example.py
+          uv run python scripts/export_entry_tool.py
+          uv run python site/build.py --wheel dist/pricedin-*.whl
+      - name: Run the engine under Pyodide in node
+        run: >
+          node site/tool/check_node.mjs dist/pricedin-*.whl data/priors.yaml
+          site/data/entry_tool.json pyodide_out.json
+      - name: Load the page in Chromium
+        run: |
+          python -m http.server 8000 --directory site/_site &
+          sleep 1
+          node site/tool/check_browser.mjs http://localhost:8000/ browser_out.json
+      - name: Summary
+        if: always()
+        run: |
+          echo '### Study-entry tool in the browser' >> "$GITHUB_STEP_SUMMARY"
+          for f in pyodide_out.json browser_out.json; do
+            if [ -f "$f" ]; then
+              printf '\n%s\n```json\n' "$f" >> "$GITHUB_STEP_SUMMARY"
+              head -c 4000 "$f" >> "$GITHUB_STEP_SUMMARY"
+              printf '```\n' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+      - name: Check the pass criteria
+        env:
+          PRICEDIN_PYODIDE_OUT: pyodide_out.json
+          PRICEDIN_BROWSER_OUT: browser_out.json
+        run: uv run pytest -q --no-cov tests/test_entry_tool_browser.py

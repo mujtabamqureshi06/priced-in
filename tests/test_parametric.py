@@ -211,3 +211,88 @@ def test_built_case_keeps_a_flagged_schedule_and_its_npv() -> None:
     res = simulate(case, Market.study_deck(case), Timing(), Risks(), n_paths=3)
     assert h.npv_after_tax is not None
     np.testing.assert_allclose(res.project_value, h.npv_after_tax, atol=0.001 * h.initial_capex)
+
+
+# The NumPy-only solver used by the study-entry tool in the browser.
+
+
+@pytest.mark.parametrize(
+    ("k", "g", "pre_tax"),
+    [
+        (1.0, 0.0, False),
+        (0.9, -0.4, False),
+        (1.15, 0.3, False),
+        (0.7, 0.6, True),
+        (1.3, -0.8, True),
+    ],
+)
+def test_newton_matches_least_squares(k: float, g: float, pre_tax: bool) -> None:
+    h = _headline_from(k, g)
+    if pre_tax:
+        s0 = _schedule(BASE, k, g)
+        h = replace(
+            BASE,
+            npv_after_tax=None,
+            irr_after_tax=None,
+            npv_pre_tax=_npv(s0.pre_tax, 0.05),
+            irr_pre_tax=_irr(s0.pre_tax),
+        )
+    a = calibrate(h)
+    b = calibrate(h, method="newton")
+    assert b.cost_factor == pytest.approx(a.cost_factor, abs=1e-6)
+    assert b.tilt == pytest.approx(a.tilt, abs=1e-5)
+    assert np.max(np.abs(a.after_tax - b.after_tax)) / h.initial_capex < 1e-5
+
+
+def test_newton_on_the_tilt_bound_matches_least_squares() -> None:
+    # IRR slightly above what the tilt allows, but within a whole-percent tolerance.
+    from pricedin.parametric import irr_tolerance
+
+    base = _headline_from(1.0, 0.95)
+    h = replace(base, irr_after_tax=(base.irr_after_tax or 0.0) - 0.003)
+    tol = irr_tolerance(0)
+    a = calibrate(h, irr_tol=tol)
+    b = calibrate(h, irr_tol=tol, method="newton")
+    assert b.tilt == pytest.approx(a.tilt, abs=1e-9)
+    assert b.cost_factor == pytest.approx(a.cost_factor, abs=1e-5)
+
+
+def test_newton_raises_where_no_schedule_matches() -> None:
+    base = _headline_from(1.0, 0.0)
+    h = replace(base, irr_after_tax=(base.irr_after_tax or 0.0) + 0.25)
+    with pytest.raises(ValueError, match="no schedule matches"):
+        calibrate(h, method="newton")
+    with pytest.raises(ValueError, match="least_squares"):
+        calibrate(h, method="newton", allow_shape_miss=True)
+    with pytest.raises(ValueError, match="unknown method"):
+        calibrate(h, method="other")
+
+
+def test_numpy_irr_matches_brentq() -> None:
+    from pricedin.parametric import _irr_numpy
+
+    for k, g in [(1.0, 0.0), (0.8, 0.5), (1.2, -0.6)]:
+        flows = _schedule(BASE, k, g).after_tax
+        assert _irr_numpy(flows) == pytest.approx(_irr(flows), abs=1e-12)
+
+
+def test_entry_tool_does_not_import_scipy() -> None:
+    import subprocess
+    import sys
+
+    code = (
+        "import sys, pathlib\n"
+        "from pricedin import entry_tool\n"
+        "from pricedin.priors import load_priors\n"
+        "p = load_priors(pathlib.Path('data/priors.yaml'))\n"
+        "f = dict(initial_capex=300.0, preproduction_years=2, life_years=10,"
+        " payable_koz_per_year=150.0, aisc_per_oz=1100.0, gold_deck=1800.0, tax_rate=0.3,"
+        " discount_rate=0.05, npv_after_tax=400.0, irr_after_tax=0.25)\n"
+        "entry_tool.evaluate(f, 'FS', dict(gold_spot=2000.0, real_rate=0.015,"
+        " volatility=0.15), p, n_paths=500)\n"
+        "assert 'scipy' not in sys.modules, 'scipy was imported'\n"
+    )
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, "-c", code], check=True, cwd=root)
