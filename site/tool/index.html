@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Try it: value a study | Priced In</title>
+<link rel="stylesheet" href="tool.css">
+<script type="module" src="tool.js"></script>
+</head>
+<body>
+<main class="t-wrap">
+<p class="t-back"><a href="../">Priced In</a></p>
+<h1>Value a study's mine if it is built</h1>
+<p class="t-lede">Enter one study's headline figures. The engine builds a yearly cash flow that reproduces the study's own NPV and IRR, then values the mine at today's gold price, real rate and volatility, with capital overruns and equity financing. It runs in your browser; nothing you enter leaves this page.</p>
+
+<form id="t-form" novalidate>
+<fieldset>
+<legend>The study</legend>
+<div class="t-grid">
+<label>Stage<select name="stage"><option>PEA</option><option>PFS</option><option>FS</option></select></label>
+<label>Initial capital <span>US$ millions</span><input name="initial_capex" inputmode="decimal"></label>
+<label>Construction <span>years</span><input name="preproduction_years" inputmode="numeric"></label>
+<label>Mine life <span>years</span><input name="life_years" inputmode="numeric"></label>
+<label>Payable gold <span>thousand oz a year</span><input name="payable_koz_per_year" inputmode="decimal"></label>
+<label>All-in sustaining cost <span>US$/oz</span><input name="aisc_per_oz" inputmode="decimal"></label>
+<label>Study gold price <span>US$/oz</span><input name="gold_deck" inputmode="decimal"></label>
+<label>Tax rate <span>%</span><input name="tax_rate" inputmode="decimal" data-pct></label>
+<label>Study discount rate <span>%, real</span><input name="discount_rate" inputmode="decimal" data-pct></label>
+<label>NPV and IRR basis<select name="basis"><option value="after_tax">After tax</option><option value="pre_tax">Before tax</option></select></label>
+<label>NPV <span>US$ millions</span><input name="npv" inputmode="decimal"></label>
+<label>IRR <span>%</span><input name="irr" inputmode="decimal" data-pct></label>
+</div>
+</fieldset>
+<fieldset>
+<legend>The market today</legend>
+<div class="t-grid">
+<label>Gold <span>US$/oz</span><input name="gold_spot" inputmode="decimal"></label>
+<label>Real rate <span>%</span><input name="real_rate" inputmode="decimal" data-pct></label>
+<label>Gold volatility <span>% a year</span><input name="volatility" inputmode="decimal" data-pct></label>
+</div>
+<p class="t-note" id="t-market-source"></p>
+</fieldset>
+<div class="t-actions">
+<button type="submit" id="t-run">Calculate</button>
+<button type="button" id="t-reset" class="t-ghost">Back to the example</button>
+</div>
+</form>
+
+<section class="t-result" aria-live="polite">
+<p class="t-status" id="t-status"></p>
+<div id="t-out" hidden>
+<p class="t-label">Value if built</p>
+<p class="t-big" id="t-value"></p>
+<p class="t-sub" id="t-se"></p>
+<p class="t-sub" id="t-built"></p>
+<p class="t-sub" id="t-error"></p>
+<ul class="t-notes" id="t-notes"></ul>
+<p class="t-note" id="t-source"></p>
+</div>
+</section>
+
+<section class="t-about">
+<h2>What this does not show</h2>
+<p>The value assumes the mine is built on the study's schedule, one year from today. It is not a price for the company that owns the project, and it is not an implied chance of a build. The builder's error was measured on <span id="t-ab-n"></span> study tables it had not seen: a median of <span id="t-ab-med"></span> and a 90th percentile of <span id="t-ab-p90"></span> of the value. No study in that test had an NPV below half its initial capital.</p>
+</section>
+</main>
+</body>
+</html>

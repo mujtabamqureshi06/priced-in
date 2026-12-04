@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 SITE = Path(__file__).resolve().parent
+ROOT = SITE.parent
 REPO_URL = "https://github.com/mujtabamqureshi06/priced-in"
 LINKS = {
     "deals": f"{REPO_URL}#results-so-far",
@@ -601,13 +602,42 @@ def build(data_path: Path, out: Path) -> Path:
     return out / "index.html"
 
 
+TOOL_FILES = ("index.html", "tool.css", "tool.js", "worker.mjs", "engine.mjs")
+
+
+def build_tool(out: Path, tool_data: Path, wheel: Path) -> Path:
+    """Add the study-entry tool page to a built site and return its path.
+
+    The page (``site/tool/``) loads the engine wheel and the priors from ``tool/engine/``
+    and its starting result from ``tool/entry_tool.json``
+    (``scripts/export_entry_tool.py``).
+    """
+    dest = out / "tool"
+    (dest / "engine").mkdir(parents=True, exist_ok=True)
+    for name in TOOL_FILES:
+        text = (SITE / "tool" / name).read_text(encoding="utf-8")
+        if "—" in text:
+            raise ValueError(f"tool/{name} contains an em dash")
+        (dest / name).write_text(text, encoding="utf-8")
+    shutil.copy(tool_data, dest / "entry_tool.json")
+    shutil.copy(wheel, dest / "engine" / "pricedin-py3-none-any.whl")
+    shutil.copy(ROOT / "data" / "priors.yaml", dest / "engine" / "priors.yaml")
+    return dest / "index.html"
+
+
 def main() -> None:
     """Build the site."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--data", type=Path, default=SITE / "data" / "example.json")
     parser.add_argument("--out", type=Path, default=SITE / "_site")
+    parser.add_argument("--tool-data", type=Path, default=SITE / "data" / "entry_tool.json")
+    parser.add_argument(
+        "--wheel", type=Path, help="engine wheel (uv build --wheel); adds the tool page"
+    )
     args = parser.parse_args()
     print(f"wrote {build(args.data, args.out)}")
+    if args.wheel:
+        print(f"wrote {build_tool(args.out, args.tool_data, args.wheel)}")
 
 
 if __name__ == "__main__":

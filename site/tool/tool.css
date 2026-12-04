@@ -1,0 +1,31 @@
+/* Study-entry tool. Minimal until the site design is settled; tokens follow home.css. */
+@font-face{font-family:Inter;font-style:normal;font-weight:100 900;font-display:swap;src:url(../assets/fonts/inter-latin-wght.woff2) format("woff2")}
+body{margin:0;background:#F2F3F5;color:#23272F;font-family:Inter,system-ui,sans-serif;font-feature-settings:'tnum' 1;line-height:1.5}
+a{color:#0F2747}a:hover{color:#8A6417}
+.t-wrap{max-width:860px;margin:0 auto;padding:24px 20px 64px}
+.t-back{margin:0 0 8px;font-weight:600}
+h1{font-size:34px;line-height:1.15;letter-spacing:-.02em;color:#0F2747;margin:8px 0 12px}
+h2{font-size:20px;color:#0F2747;margin:0 0 8px}
+.t-lede{font-size:17px;max-width:680px}
+fieldset{border:1px solid #D5DCE6;border-radius:12px;background:#FFFFFF;margin:20px 0 0;padding:16px 18px 18px}
+legend{font-weight:700;color:#0F2747;padding:0 6px}
+.t-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px 18px}
+label{display:flex;flex-direction:column;font-size:14px;font-weight:600;color:#23272F}
+label span{font-weight:400;color:#5A6472;font-size:13px}
+input,select{font:inherit;font-size:16px;margin-top:4px;padding:9px 10px;border:1px solid #AAB6C6;border-radius:8px;background:#FFFFFF;color:#23272F}
+input[aria-invalid=true]{border-color:#A23B2A;background:#FBEFEC}
+.t-actions{display:flex;flex-wrap:wrap;gap:12px;margin:20px 0}
+button{font:inherit;font-weight:700;font-size:16px;padding:12px 22px;border-radius:24px;border:0;background:#0F2747;color:#FFFFFF;cursor:pointer}
+button:disabled{opacity:.6;cursor:progress}
+button.t-ghost{background:transparent;color:#0F2747;border:1px solid #AAB6C6}
+.t-result{background:#0F2747;color:#D5DCE6;border-radius:14px;padding:20px 22px;min-height:80px}
+.t-status{margin:0;font-weight:600;color:#FFFFFF}
+.t-status.t-bad{color:#F2B8AC}
+.t-label{margin:0;font-size:14px;color:#AAB6C6}
+.t-big{margin:2px 0 6px;font-size:48px;font-weight:800;letter-spacing:-.02em;color:#D9B15E;line-height:1.05}
+.t-stale .t-big{color:#5A6F8C}
+.t-sub{margin:2px 0}
+.t-notes{margin:10px 0 0;padding-left:18px}
+.t-note{font-size:13px;color:#5A6472;margin:10px 0 0}
+.t-result .t-note{color:#AAB6C6}
+.t-about{margin-top:28px;max-width:680px}

@@ -241,3 +241,35 @@ def test_page_makes_no_third_party_requests(page: str) -> None:
         # External links are plain navigation, never loaded resources.
         assert attr.startswith(("https://github.com/", "https://www.linkedin.com/")), attr
     assert not re.search(r'<(?:script|link|img)[^>]+(?:src|href)="https?://', page)
+
+
+def test_tool_page_is_added_with_its_engine(tmp_path: Path) -> None:
+    tool_data = tmp_path / "entry_tool.json"
+    tool_data.write_text("{}", encoding="utf-8")
+    wheel = tmp_path / "pricedin-1.0.0-py3-none-any.whl"
+    wheel.write_bytes(b"wheel")
+    page = build_mod.build_tool(tmp_path / "_site", tool_data, wheel)
+    tool = page.parent
+    for name in build_mod.TOOL_FILES:
+        assert (tool / name).exists()
+    assert (tool / "engine" / "pricedin-py3-none-any.whl").read_bytes() == b"wheel"
+    assert (tool / "engine" / "priors.yaml").exists()
+    text = page.read_text(encoding="utf-8")
+    assert "—" not in text
+    # The page computes nothing itself: no figure is typed into it.
+    assert not re.search(r"US\$\d|\d%", text)
+
+
+def test_entry_tool_export_matches_evaluate() -> None:
+    from pricedin import entry_tool
+    from pricedin.priors import load_priors
+
+    mod = _load("export_entry_tool", ROOT / "scripts" / "export_entry_tool.py")
+    priors = load_priors(ROOT / "data" / "priors.yaml")
+    market, as_of = mod.latest_market()
+    assert as_of >= "2024-01-01"
+    requests = mod.check_requests(mod._example_headline(), market)
+    assert [r["stage"] for r in requests] == ["FS", "PFS", "PEA"]
+    for r in requests:
+        out = entry_tool.evaluate(r["figures"], r["stage"], r["market"], priors, n_paths=1_000)
+        assert out["value_if_built"] > 0

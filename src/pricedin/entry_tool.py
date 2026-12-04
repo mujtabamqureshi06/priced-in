@@ -5,7 +5,8 @@ through Pyodide, and the tests run the same function under CPython, so no figure
 the page is computed anywhere else.
 
 Settings are the ones the builder was validated on (``docs/phase7/builder_validation.md``):
-the parametric schedule (``pricedin.parametric``), market-consistent gold at the given
+the parametric schedule (``pricedin.parametric``, solved with its NumPy-only ``newton``
+method so the browser need not load SciPy), market-consistent gold at the given
 spot, real rate and volatility, construction one year out with no waiting, the
 price-dependent build rule, the stage's capital overrun prior and the equity financing
 prior, 20,000 paths and seed 1. Scoping and PEA studies use the PFS overrun prior, as in
@@ -17,6 +18,7 @@ unchanged.
 
 from __future__ import annotations
 
+import json
 from dataclasses import fields, replace
 from datetime import date
 from typing import Any
@@ -91,6 +93,7 @@ def evaluate(
         document_url="https://example.org/entered",
         document_date=date(2000, 1, 1),
         location="entered figures",
+        method="newton",
     )
     overrun_stage = "PFS" if stage == "PEA" else stage
     risks = Risks(stage_odds=1.0, overrun=defaults.overrun(priors, overrun_stage), build_rule=True)
@@ -128,3 +131,24 @@ def evaluate(
         "builder_error": dict(BUILDER_ERROR),
         "notes": notes,
     }
+
+
+def evaluate_json(payload: str, priors_path: str) -> str:
+    """Run :func:`evaluate` on a JSON request and return a JSON reply (the browser's entry).
+
+    The request is ``{"figures": {...}, "stage": "FS", "market": {...}}``. The reply is
+    ``{"ok": true, "result": {...}}``, or ``{"ok": false, "error": "..."}`` when the
+    figures are rejected, so the page can show the reason and no numbers.
+    """
+    from pathlib import Path
+
+    from pricedin.priors import load_priors
+
+    request = json.loads(payload)
+    try:
+        result = evaluate(
+            request["figures"], request["stage"], request["market"], load_priors(Path(priors_path))
+        )
+    except (KeyError, TypeError, ValueError) as err:
+        return json.dumps({"ok": False, "error": str(err)})
+    return json.dumps({"ok": True, "result": result})

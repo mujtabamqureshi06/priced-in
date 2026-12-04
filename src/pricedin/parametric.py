@@ -22,16 +22,24 @@ after-tax NPV at the study rate and its after-tax IRR equal the study's. ``k`` a
 what the headline figures leave out (closure, working capital, royalties, other taxes);
 ``g`` stands in for grade and ramp-up profile. How well this approximates a transcribed
 table is measured on a hand-transcribed validation subsample, not assumed.
+
+Two solvers give the same schedule wherever both figures can be matched. The default,
+``least_squares``, uses SciPy and is the one every research result was computed with. The
+``newton`` solver uses NumPy only, so the study-entry tool can run in a browser without
+downloading SciPy. Where no exact solution exists inside the bounds it fits the free
+unknown by least squares with the other on its bound, accepts the result only within the
+same tolerances, and never returns a "shape not matched" schedule.
+``tests/test_parametric.py`` checks the two agree.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy.optimize import brentq, least_squares  # type: ignore[import-untyped]
 
 from pricedin.inputs import Case
 
@@ -162,7 +170,100 @@ def _npv(flows: FloatArray, rate: float) -> float:
 
 
 def _irr(flows: FloatArray) -> float:
+    from scipy.optimize import brentq  # type: ignore[import-untyped]
+
     return float(brentq(lambda r: _npv(flows, r), -0.9, 10.0))
+
+
+def _irr_numpy(flows: FloatArray, lo: float = -0.9, hi: float = 10.0) -> float:
+    """IRR by bisection on the same bracket as :func:`_irr`, without SciPy."""
+    f_lo, f_hi = _npv(flows, lo), _npv(flows, hi)
+    if f_lo == 0.0:
+        return lo
+    if f_hi == 0.0:
+        return hi
+    if (f_lo > 0) == (f_hi > 0):
+        raise ValueError("f(a) and f(b) must have different signs")
+    for _ in range(200):
+        mid = 0.5 * (lo + hi)
+        f_mid = _npv(flows, mid)
+        if f_mid == 0.0 or hi - lo < 1e-15:
+            return mid
+        if (f_mid > 0) == (f_lo > 0):
+            lo, f_lo = mid, f_mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def _newton(
+    residual: Callable[[FloatArray], FloatArray],
+    lower: FloatArray,
+    upper: FloatArray,
+    x0: FloatArray,
+    *,
+    max_iter: int = 100,
+    tol: float = 1e-13,
+) -> FloatArray:
+    """Damped Newton on two equations in two unknowns, kept inside the bounds."""
+    x = x0.astype(float)
+    f = residual(x)
+    for _ in range(max_iter):
+        if float(np.max(np.abs(f))) < tol:
+            break
+        jac = np.empty((2, 2))
+        for j in range(2):
+            step = 1e-7 * max(1.0, abs(x[j]))
+            xp = x.copy()
+            xp[j] += step
+            if xp[j] > upper[j]:
+                xp[j] = x[j] - step
+                step = -step
+            jac[:, j] = (residual(xp) - f) / step
+        try:
+            dx = np.linalg.solve(jac, -f)
+        except np.linalg.LinAlgError:
+            break
+        norm = float(np.max(np.abs(f)))
+        t = 1.0
+        while t > 1e-6:
+            xn = np.clip(x + t * dx, lower, upper)
+            fn = residual(xn)
+            if float(np.max(np.abs(fn))) < norm:
+                x, f = xn, fn
+                break
+            t *= 0.5
+        else:
+            break
+    if float(np.max(np.abs(f))) < tol:
+        return x
+    # No exact root inside the bounds: if one unknown sits on its bound, minimise the
+    # sum of squares over the other, as a bounded least-squares fit would.
+    for j in range(2):
+        if x[j] in (lower[j], upper[j]):
+            i = 1 - j
+
+            def sse(v: float, i: int = i) -> float:
+                xi = x.copy()
+                xi[i] = v
+                return float(np.sum(residual(xi) ** 2))
+
+            a, b = float(lower[i]), float(upper[i])
+            ratio = (np.sqrt(5.0) - 1.0) / 2.0
+            c, d = b - ratio * (b - a), a + ratio * (b - a)
+            fc, fd = sse(c), sse(d)
+            while b - a > 1e-12:
+                if fc < fd:
+                    b, d, fd = d, c, fc
+                    c = b - ratio * (b - a)
+                    fc = sse(c)
+                else:
+                    a, c, fc = c, d, fd
+                    d = a + ratio * (b - a)
+                    fd = sse(d)
+            x[i] = 0.5 * (a + b)
+            break
+    return x
 
 
 def calibrate(
@@ -171,6 +272,7 @@ def calibrate(
     irr_tol: float = 5e-4,
     npv_tol: float = 1e-3,
     allow_shape_miss: bool = False,
+    method: str = "least_squares",
 ) -> Schedule:
     """Solve the cost factor and tilt so the schedule reproduces the study NPV and IRR.
 
@@ -184,27 +286,47 @@ def calibrate(
         allow_shape_miss: if no schedule within the tilt bounds matches both figures,
             return the closest schedule that still matches the NPV, marked
             ``shape_matched=False`` with its IRR miss recorded (ADR 0057). The NPV must
-            still be matched.
+            still be matched. Not available with ``method="newton"``.
+        method: ``least_squares`` (SciPy; every research result) or ``newton`` (NumPy
+            only; the study-entry tool in the browser). See the module docstring.
 
     Raises:
         ValueError: if no schedule matches both figures within tolerance (or, with
             ``allow_shape_miss``, if none matches the NPV).
 
     """
+    if method not in ("least_squares", "newton"):
+        raise ValueError(f"unknown method {method!r}")
+    if method == "newton" and allow_shape_miss:
+        raise ValueError("allow_shape_miss needs method='least_squares'")
     g_max = 1.0 - MIN_PRODUCTION_SHARE
 
     target_npv, target_irr = h.target()
     pre = h.basis == "pre-tax"
+    irr = _irr_numpy if method == "newton" else _irr
 
     def residual(x: FloatArray) -> FloatArray:
         s = _schedule(h, x[0], x[1])
         flows = s.pre_tax if pre else s.after_tax
         npv_err = (_npv(flows, h.discount_rate) - target_npv) / h.initial_capex
         try:
-            irr_err = _irr(flows) - target_irr
+            irr_err = irr(flows) - target_irr
         except ValueError:
             irr_err = 1.0
         return np.array([npv_err, irr_err])
+
+    if method == "newton":
+        x = _newton(residual, np.array([0.0, -g_max]), np.array([5.0, g_max]), np.array([1.0, 0.0]))
+        npv_err, irr_err = residual(x)
+        if abs(npv_err) <= npv_tol and abs(irr_err) <= irr_tol:
+            return _schedule(h, float(x[0]), float(x[1]))
+        raise ValueError(
+            "no schedule matches the study's NPV and IRR within tolerance "
+            f"(NPV error {npv_err:.2%} of capex, IRR error {irr_err:.2%}); "
+            "check the headline figures"
+        )
+
+    from scipy.optimize import least_squares
 
     bounds = ([0.0, -g_max], [5.0, g_max])
     fit = least_squares(residual, x0=np.array([1.0, 0.0]), bounds=bounds)
@@ -243,6 +365,7 @@ def build_case(
     location: str,
     irr_tol: float = 5e-4,
     allow_shape_miss: bool = False,
+    method: str = "least_squares",
 ) -> Case:
     """Build a schedule-mode case from headline figures, for the engine and the inversion.
 
@@ -250,8 +373,10 @@ def build_case(
     module, so a reader can tell a built schedule from a transcribed one.
     ``irr_tol`` and ``allow_shape_miss`` are passed to :func:`calibrate` (ADR 0057,
     rules 1 and 2), so a panel entry flagged "shape not matched" can still be built.
+    ``method`` is passed to :func:`calibrate`.
     """
-    s = calibrate(h, irr_tol=irr_tol, allow_shape_miss=allow_shape_miss)
+    s = calibrate(h, irr_tol=irr_tol, allow_shape_miss=allow_shape_miss, method=method)
+    irr = _irr_numpy if method == "newton" else _irr
     n = s.after_tax.size
     src = {"document": case_id, "location": f"{location}; schedule built by pricedin.parametric"}
 
@@ -287,7 +412,7 @@ def build_case(
             "discount_rate": qty(h.discount_rate, "fraction per year"),
             "npv_pre_tax": qty(_npv(s.pre_tax, h.discount_rate), "US$ millions"),
             "npv_after_tax": qty(_npv(s.after_tax, h.discount_rate), "US$ millions"),
-            "irr_after_tax": qty(_irr(s.after_tax), "fraction"),
+            "irr_after_tax": qty(irr(s.after_tax), "fraction"),
             "marginal_tax_rate": qty(h.tax_rate, "fraction"),
             "discounting": {"t0_column": "Y0", "convention": "end_of_year", "source": src},
             "tax_summary": (
